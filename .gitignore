@@ -1,0 +1,13 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+
+# Generated evidence may contain production code and internal identifiers.
+review-input.json
+task-mapping.json
+yh-data-job-acceptance/
+
+# Internal development and design documents.
+project-notes/
+specs/

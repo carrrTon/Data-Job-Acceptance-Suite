@@ -1,0 +1,4 @@
+interface:
+  display_name: "DataJob · 代码逻辑验收"
+  short_description: "对比生产与待发布代码，说明改动逻辑与输出影响；不查询数据"
+  default_prompt: "Use $yh-data-job-acceptance to compare the full production and pending versions of this data job and produce a validated static-review evidence bundle."
