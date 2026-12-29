@@ -1,10 +1,6 @@
-# yh-data-job-acceptance-suite
+# data-job-acceptance-suite
 
-YH 数据作业上线验收项目，包含代码验收和结果验收两个 Skill，辅助产品经理上线前核对改动逻辑和数据结果，不作为验收门禁。
-
-## 运行要求
-
-- Python 3.10 或更高版本。
+数据作业上线验收项目，包含代码验收和结果验收两个 Skill，辅助产品经理上线前核对改动逻辑和数据结果，不作为验收门禁。
 
 ## 验收内容
 
@@ -28,4 +24,6 @@ YH 数据作业上线验收项目，包含代码验收和结果验收两个 Skil
 - 两个 Skill 都不判断业务合理性、风险等级或是否允许上线。
 - 证据和文档可能包含生产代码或内部数据，应按内部材料管理。
 
-详细规则见 [代码验收 Skill](skills/yh-data-job-acceptance/SKILL.md) 和 [结果验收 Skill](skills/yh-data-job-result-acceptance/SKILL.md)。
+## 运行要求
+
+- Python 3.10 或更高版本。
