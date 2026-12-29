@@ -1,0 +1,6 @@
+interface:
+  display_name: "DataJob · 数据结果验收"
+  short_description: "对比生产与待发布最终数据，核对变化是否符合改动预期；只读查询，不写表"
+  default_prompt: "使用 $yh-data-job-result-acceptance 根据本次改动和指定的生产、待发布数据执行结果验收。"
+policy:
+  allow_implicit_invocation: false

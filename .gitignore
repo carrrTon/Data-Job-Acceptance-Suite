@@ -6,8 +6,10 @@ __pycache__/
 # Generated evidence may contain production code and internal identifiers.
 review-input.json
 task-mapping.json
-yh-data-job-acceptance/
+**/yh-data-job-acceptance/
+!skills/yh-data-job-acceptance/
+**/result-acceptance-*/
 
 # Internal development and design documents.
-project-notes/
-specs/
+docs/
+tests/
