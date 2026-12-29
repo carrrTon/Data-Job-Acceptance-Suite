@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import io
 import json
 import os
@@ -202,16 +203,26 @@ def _normalize_python(source: str) -> str:
                 tokenize.COMMENT,
                 tokenize.ENCODING,
                 tokenize.NL,
-                tokenize.NEWLINE,
-                tokenize.INDENT,
-                tokenize.DEDENT,
                 tokenize.ENDMARKER,
             }:
                 continue
-            parts.append(token.string)
+            if token.type == tokenize.INDENT:
+                parts.append("<INDENT>")
+            elif token.type == tokenize.DEDENT:
+                parts.append("<DEDENT>")
+            elif token.type == tokenize.NEWLINE:
+                parts.append("<NEWLINE>")
+            else:
+                parts.append(token.string)
         return "\x00".join(parts)
     except (tokenize.TokenError, IndentationError):
-        return _normalize_quoted_source(source, python=True)
+        return "PYTHON_TOKENIZE_FAILED\x00" + source.strip()
+
+
+def content_sha256(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _normalize_quoted_source(source: str, python: bool = False) -> str:
@@ -352,19 +363,12 @@ def config_differences(old: Any, new: Any, prefix: str = "") -> list[dict[str, A
 def canonical_script_parameters(value: Any) -> Any:
     if not isinstance(value, list):
         return value
-    metadata_keys = {"dateFormat", "dateFunction", "interval", "type"}
     normalized = []
     for item in value:
         if not isinstance(item, dict):
             normalized.append(item)
             continue
-        normalized.append(
-            {
-                key: item[key]
-                for key in sorted(item)
-                if key not in metadata_keys
-            }
-        )
+        normalized.append({key: item[key] for key in sorted(item)})
     return sorted(normalized, key=json_text)
 
 
@@ -444,7 +448,7 @@ def compare_task_configurations(
             {
                 "task": pending.name,
                 "source": "script_parameters",
-                "reason": "仅参数展示元数据变化，参数名称和值未变",
+                "reason": "仅脚本参数顺序变化，参数内容未变",
                 "raw_differences": raw_script_differences,
             }
         )
@@ -455,31 +459,19 @@ def compare_task_configurations(
         production.task_parameters,
         pending.task_parameters,
     )
-    if bool(old_task_parameters) != bool(new_task_parameters):
-        task_differences: list[dict[str, Any]] = []
-        if raw_task_differences:
-            ignored.append(
-                {
-                    "task": pending.name,
-                    "source": "task_parameters",
-                    "reason": "一侧参数为空，另一侧仅返回平台补充信息，无法确认为有效配置变化",
-                    "raw_differences": raw_task_differences,
-                }
-            )
-    else:
-        task_differences = config_differences(
-            old_task_parameters,
-            new_task_parameters,
+    task_differences = config_differences(
+        old_task_parameters,
+        new_task_parameters,
+    )
+    if raw_task_differences and not task_differences:
+        ignored.append(
+            {
+                "task": pending.name,
+                "source": "task_parameters",
+                "reason": "仅 Task ID、重复脚本参数或空结构变化",
+                "raw_differences": raw_task_differences,
+            }
         )
-        if raw_task_differences and not task_differences:
-            ignored.append(
-                {
-                    "task": pending.name,
-                    "source": "task_parameters",
-                    "reason": "仅 Task ID、重复脚本参数或空结构变化",
-                    "raw_differences": raw_task_differences,
-                }
-            )
     return script_differences, task_differences, ignored
 
 
@@ -596,6 +588,12 @@ def add_script_change(
     task_type = pending.task_type if pending else production.task_type  # type: ignore[union-attr]
     old_norm = normalize_source(old, task_type)
     new_norm = normalize_source(new, task_type)
+    production_content_sha256 = content_sha256(
+        production.script if production else None
+    )
+    pending_content_sha256 = content_sha256(
+        pending.script if pending else None
+    )
     block = {
         "id": f"D{len(blocks) + 1:03d}",
         "task": pending.name if pending else production.name,  # type: ignore[union-attr]
@@ -605,6 +603,8 @@ def add_script_change(
         "normalized_equal": old_norm == new_norm,
         "old_sha256": production.script_sha256 if production else None,
         "new_sha256": pending.script_sha256 if pending else None,
+        "production_content_sha256": production_content_sha256,
+        "pending_content_sha256": pending_content_sha256,
         "raw_hunks": raw_hunks,
         "normalized_hunks": unified_hunks(old_norm, new_norm),
         "analysis": None,
@@ -616,6 +616,8 @@ def add_script_change(
         "task_type": block["task_type"],
         "production_script": production.script if production else None,
         "pending_script": pending.script if pending else None,
+        "production_content_sha256": production_content_sha256,
+        "pending_content_sha256": pending_content_sha256,
     }
 
 
@@ -753,16 +755,22 @@ def build_bundle(
     script_snapshots: list[dict[str, Any]] = []
     ignored_changes: list[dict[str, Any]] = []
     for (prod_key, dev_key), (production, pending) in matched_pairs.items():
-        script_parameter_diffs, task_parameter_diffs, ignored = compare_task_configurations(
-            production,
-            pending,
+        supported = (
+            production.task_type in SUPPORTED_TASK_TYPES
+            and pending.task_type in SUPPORTED_TASK_TYPES
         )
+        if supported:
+            script_parameter_diffs, task_parameter_diffs, ignored = (
+                compare_task_configurations(production, pending)
+            )
+        else:
+            script_parameter_diffs, task_parameter_diffs, ignored = [], [], []
         ignored_changes.extend(ignored)
         if prod_key == "mapped":
             task_status = getattr(pending, "_mapping_kind", "renamed")
         else:
             same_sha = production.script_sha256 and production.script_sha256 == pending.script_sha256
-            if same_sha and production.script and pending.script:
+            if supported and same_sha and production.script and pending.script:
                 same_norm = normalize_source(
                     production.script, production.task_type
                 ) == normalize_source(pending.script, pending.task_type)
@@ -771,38 +779,46 @@ def build_bundle(
             config_changed = bool(script_parameter_diffs or task_parameter_diffs)
             task_status = "modified" if not same_sha or config_changed else "unchanged"
         tasks.append(task_summary(task_status, production, pending))
-        snapshot = add_script_change(blocks, production, pending)
-        if snapshot:
-            script_snapshots.append(snapshot)
-        add_config_change(
-            blocks,
-            pending.name,
-            pending.task_type,
-            "script_parameters",
-            script_parameter_diffs,
-        )
-        add_config_change(
-            blocks,
-            pending.name,
-            pending.task_type,
-            "task_parameters",
-            task_parameter_diffs,
-        )
+        if supported:
+            snapshot = add_script_change(blocks, production, pending)
+            if snapshot:
+                script_snapshots.append(snapshot)
+            add_config_change(
+                blocks,
+                pending.name,
+                pending.task_type,
+                "script_parameters",
+                script_parameter_diffs,
+            )
+            add_config_change(
+                blocks,
+                pending.name,
+                pending.task_type,
+                "task_parameters",
+                task_parameter_diffs,
+            )
 
     for task in unmatched_production:
         tasks.append(task_summary("deleted", task, None))
-        snapshot = add_script_change(blocks, task, None)
-        if snapshot:
-            script_snapshots.append(snapshot)
+        if task.task_type in SUPPORTED_TASK_TYPES:
+            snapshot = add_script_change(blocks, task, None)
+            if snapshot:
+                script_snapshots.append(snapshot)
     for task in unmatched_pending:
         tasks.append(task_summary("added", None, task))
-        snapshot = add_script_change(blocks, None, task)
-        if snapshot:
-            script_snapshots.append(snapshot)
+        if task.task_type in SUPPORTED_TASK_TYPES:
+            snapshot = add_script_change(blocks, None, task)
+            if snapshot:
+                script_snapshots.append(snapshot)
 
     if mapping_result["renamed"]:
         for production, pending in matched_pairs.values():
             if getattr(pending, "_mapping_kind", "") != "renamed":
+                continue
+            if (
+                production.task_type not in SUPPORTED_TASK_TYPES
+                or pending.task_type not in SUPPORTED_TASK_TYPES
+            ):
                 continue
             blocks.append(
                 {
@@ -982,6 +998,10 @@ def completeness_checks(
     pending_meta: dict[str, Any],
 ) -> list[str]:
     blockers: list[str] = []
+    if not production_tasks:
+        blockers.append("生产版本 Task 清单为空，无法确认数据读取完整")
+    if not pending_tasks:
+        blockers.append("待发布版本 Task 清单为空，无法确认数据读取完整")
     for task in production_tasks:
         if task.script is None:
             blockers.append(f"生产 Task {task.name} 缺少脚本")
@@ -1265,6 +1285,38 @@ def script_snapshot_errors(
             errors.append(f"脚本快照 {change_id} 不应包含生产版本脚本")
         if not expects_pending and pending_script is not None:
             errors.append(f"脚本快照 {change_id} 不应包含待发布版本脚本")
+        for side, label, script_value, expects in (
+            ("production", "生产版本", production_script, expects_production),
+            ("pending", "待发布版本", pending_script, expects_pending),
+        ):
+            digest_key = f"{side}_content_sha256"
+            block_digest = block.get(digest_key)
+            snapshot_digest = snapshot.get(digest_key)
+            if not expects:
+                if block_digest is not None:
+                    errors.append(
+                        f"差异块 {change_id} 不应包含{label}内容摘要"
+                    )
+                if snapshot_digest is not None:
+                    errors.append(
+                        f"脚本快照 {change_id} 不应包含{label}内容摘要"
+                    )
+                continue
+            if (
+                not isinstance(snapshot_digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", snapshot_digest)
+            ):
+                errors.append(f"脚本快照 {change_id} 缺少{label}内容摘要")
+                continue
+            if block_digest != snapshot_digest:
+                errors.append(
+                    f"脚本快照 {change_id} 的{label}内容摘要与差异块不一致"
+                )
+            if isinstance(script_value, str):
+                if content_sha256(script_value) != snapshot_digest:
+                    errors.append(
+                        f"脚本快照 {change_id} 的{label}脚本内容与摘要不一致"
+                    )
 
     for change_id in script_blocks:
         if change_id not in seen:
@@ -1678,7 +1730,10 @@ def render_final_report(
         "",
     ]
     if not blocks:
-        lines.extend(["未发现差异。", ""])
+        if run.get("scope_notes"):
+            lines.extend(["未发现支持类型 Task 的差异。", ""])
+        else:
+            lines.extend(["未发现差异。", ""])
     else:
         if business_items:
             lines.extend(

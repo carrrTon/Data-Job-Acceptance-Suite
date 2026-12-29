@@ -108,8 +108,8 @@
 | `script` | 是 | 完整脚本文本 |
 | `script_sha256` | 是 | 平台提供的脚本指纹，作为不透明相等性标识 |
 | `script_bytes` | 否 | 脚本字节数 |
-| `script_parameters` | 是 | 脚本参数；没有参数时传空数组 |
-| `task_parameters` | 是 | Task 参数；没有参数时传空对象 |
+| `script_parameters` | 是 | 脚本参数；没有参数时传空数组，保留完整字段 |
+| `task_parameters` | 是 | Task 参数；没有参数时传空对象，保留完整字段 |
 
 ## Task 映射提示
 

@@ -12,4 +12,4 @@ task-mapping.json
 
 # Internal development and design documents.
 docs/
-tests/
+/tests/

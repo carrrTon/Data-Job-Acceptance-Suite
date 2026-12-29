@@ -20,9 +20,9 @@
 
 报告只列出会影响产品判断的有效差异：
 
-- 脚本参数只比较名称和值；时间格式等展示元数据变化记录到 `ignored_changes`。
-- Task 参数忽略版本内 `id`、重复的 `scriptParameters` 和空动态参数。
-- 一侧 Task 参数为空、另一侧只有平台补充信息时，不生成差异。
+- 脚本参数比较全部字段，仅忽略参数顺序；脚本参数内容或展示元数据变化都会生成差异块。
+- Task 参数忽略版本内 `id`、重复的 `scriptParameters` 和空动态参数，其余字段变化生成差异块。
+- Task 参数从空变为有值或从有值变为空，都会生成差异块；无法确认是否生效的平台补充字段，应由数据获取阶段在转换中性输入时剔除。
 - 依赖关系忽略版本内 Task ID，只比较 Task 名称、类型和依赖拓扑。
 
 被忽略的原始差异保存在 `evidence.json.ignored_changes`，不进入 `changes.json` 和报告的有效差异。
@@ -51,6 +51,8 @@
   "normalized_equal": false,
   "old_sha256": "platform production fingerprint",
   "new_sha256": "platform pending fingerprint",
+  "production_content_sha256": "local production script sha256",
+  "pending_content_sha256": "local pending script sha256",
   "raw_hunks": [],
   "normalized_hunks": [],
   "analysis": null
@@ -164,7 +166,9 @@
       "task": "task_name",
       "task_type": "hive",
       "production_script": "完整生产脚本",
-      "pending_script": "完整待发布脚本"
+      "pending_script": "完整待发布脚本",
+      "production_content_sha256": "本地生产脚本 SHA-256",
+      "pending_content_sha256": "本地待发布脚本 SHA-256"
     }
   ]
 }
@@ -175,8 +179,9 @@
 - 每个脚本差异块必须有且只有一份快照，`change_id` 对应差异块编号。
 - 普通修改块同时保存生产和待发布完整脚本。
 - 新增 Task 的 `production_script` 为 `null`；删除 Task 的 `pending_script` 为 `null`。
+- 脚本差异块和快照都保存脚本原文的本地 SHA-256（`production_content_sha256` / `pending_content_sha256`）；缺失的一侧为 `null`。
 - 纯配置差异和未修改脚本不生成快照。
-- 快照由 `prepare` 生成；模型不得手工修改。
+- 快照和摘要由 `prepare` 生成；模型不得手工修改。`render` 和 `validate` 会重新计算脚本摘要，并与差异块和快照中的摘要核对。
 
 ## Task 映射
 
@@ -223,4 +228,4 @@ python3 scripts/data_job_review.py render --run-dir "<证据包目录>"
 python3 scripts/data_job_review.py validate --run-dir "<证据包目录>"
 ```
 
-`render` 根据 `blockers` 选择阻塞报告或最终报告，并且是生成 `report.md` 的唯一入口。`validate` 会校验阻塞项、差异块数量、编号唯一性、分析完整性、改动项结构、`Dxxx#n` 引用与全覆盖、脚本快照完整性、报告引用，以及报告是否与 `render` 的实际输出完全一致。
+`render` 根据 `blockers` 选择阻塞报告或最终报告，并且是生成 `report.md` 的唯一入口。`validate` 会校验阻塞项、差异块数量、编号唯一性、分析完整性、改动项结构、`Dxxx#n` 引用与全覆盖、脚本快照完整性及内容摘要、报告引用，以及报告是否与 `render` 的实际输出完全一致。

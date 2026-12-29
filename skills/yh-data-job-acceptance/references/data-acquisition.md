@@ -57,10 +57,13 @@
 | 版本依赖节点和边 | `dependencies.nodes`、`dependencies.edges` |
 | Task 映射待确认提示 | `mapping_warnings` |
 
+脚本参数和 Task 参数按平台返回值完整传入。只有在外部 Skill 能确认某字段只影响展示且不参与执行时，才可在转换时剔除，并在 `warnings` 中说明。
+
 映射完成后按 [review-input-schema.md](review-input-schema.md) 校验。
 
 ## 失败处理
 
 - 连接、认证、权限、Job 不存在、Job 名称不唯一或外部命令失败：停止在验收脚本启动之前，说明阻塞原因。
 - 外部 Skill 无法返回完整脚本：停止，不生成伪造的 `review-input.json`。
+- 外部 Skill 返回空 Task 清单：不能视为无差异，按读取不完整处理并停止。
 - 数据已成功交给验收脚本，但中性输入缺少关键字段：由 `prepare` 记录具体 `blockers`，再由 `render` 生成阻塞报告。
